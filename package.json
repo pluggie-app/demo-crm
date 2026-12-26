@@ -2,6 +2,7 @@
   "name": "pluggie-demo-crm",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -11,7 +12,8 @@
     "apply:cli": "bash scripts/cli-apply.sh",
     "seed": "tsx --env-file=.env src/seed.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test && npm --prefix web ci && npm --prefix web run typecheck && npm --prefix web test"
   },
   "dependencies": {
     "yaml": "^2.8.0",

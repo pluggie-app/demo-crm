@@ -3,7 +3,7 @@
 A sales CRM for small businesses, built on Pluggie services and nothing else: contacts and companies, a deals pipeline, notes and follow-ups, a web-to-lead form with a CAPTCHA, meeting booking with reminders, attachments, team roles and a reports view.
 
 - **Backend:** a Pluggie project, recreated from this folder with `npm run apply` and `npm run seed`.
-- **Front end:** a Cloudflare Worker in [`web/`](web/), built on the [starter-app kit](../../packages/starter-kit). The browser never sees a Pluggie token.
+- **Front end:** a Cloudflare Worker in [`web/`](web/), built on the [starter-app kit](https://github.com/pluggie-app/starter-app). The browser never sees a Pluggie token.
 
 ## Quickstart
 
@@ -87,3 +87,7 @@ Live: https://hearth-crm.partners-0a6.workers.dev. See [LIVE.md](LIVE.md) for th
 ## Gaps
 
 [GAPS.md](GAPS.md) lists what the build found missing or unproven.
+
+## License
+
+MIT
