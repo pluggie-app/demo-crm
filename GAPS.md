@@ -1,6 +1,6 @@
 # Hearth CRM: gaps
 
-What the demo had to work around, found by building it against pluggi.cipherox.com.
+What the demo had to work around, found by building it against pluggie.app.
 
 - 🔴 **`pluggie.yaml` knows only `content`.** The config-as-code document has no section for features, plugins, forms, booking resources, notify templates, jobs or variables, so those steps run through management and MCP operations in `src/apply.ts`.
 - 🔴 **A `pluggie.yaml` that lists only your own collections plans a delete of every plugin collection** (`pluggie_crm_*`, `pluggie_forms`, `pluggie_booking_*`), which would destroy CRM, Forms and Bookings data. `apply` therefore exports the live config, lays its three collections over it, refuses any plan with a `delete` or a destructive change, and applies the plan hash. The platform should leave plugin-owned collections out of the diff.

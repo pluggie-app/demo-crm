@@ -58,7 +58,7 @@ cd web && npm test     # permissions, session, routes, follow-up digest
 
 ## Driving it from the CLI and MCP
 
-Set up with the public `pluggie` CLI (install: `curl -fsSL https://pluggi.cipherox.com/install.sh | sh`, or `irm https://pluggi.cipherox.com/install.ps1 | iex`):
+Set up with the public `pluggie` CLI (install: `curl -fsSL https://pluggie.app/install.sh | sh`, or `irm https://pluggie.app/install.ps1 | iex`):
 
 ```sh
 npm run apply:cli   # pluggie config export, merge pluggie.yaml, plan, apply, then blueprint
@@ -69,7 +69,7 @@ The CLI covers the collections only. `npm run apply` also sets forms, the bookin
 Any MCP client can drive the same project. Mint an environment token with scope `mcp` (Settings, Tokens) and add the server:
 
 ```sh
-claude mcp add --transport http hearth https://pluggi.cipherox.com/api/mcp --header "Authorization: Bearer <token>"
+claude mcp add --transport http hearth https://pluggie.app/api/mcp --header "Authorization: Bearer <token>"
 ```
 
 Ask it to start with `get_project_info`, then try `list_crm_deals`, `aggregate_entries` or `get_booking_availability`. The web app itself uses these tools, for example the pipeline report:
