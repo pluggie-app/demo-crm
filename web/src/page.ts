@@ -150,7 +150,7 @@ function bookView() {
     } }, clock(s.start))) : h("p", null, "Nothing is free that day. We take calls on weekdays, 09:00 to 17:00."));
   });
   day.addEventListener("change", pick);
-  page("Book a 30-minute call", "Pick a day and a time. All times are London time.", h("form", { onsubmit: act(async (f, v) => {
+  page("Book a 30\\u2011minute call", "Pick a day and a time. All times are London time.", h("form", { onsubmit: act(async (f, v) => {
     if (!chosen) throw new Error("Pick a time first.");
     const s = chosen;
     try { await api("POST", "/book", { name: v.name, email: v.email, start: s.start, end: s.end, captchaToken: check.token() }); } catch (e) { check.reset(); if (e.status === 409) pick(); throw e; }
