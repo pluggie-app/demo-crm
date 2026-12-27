@@ -317,6 +317,9 @@ async function route(
   }
   if (method === "DELETE" && api[0] === "deals" && api.length === 2) {
     need("delete");
+    // Pluggie keeps a deleted deal's follow-ups, so an open one would stay in the reports and the digest.
+    const followups = await data.followups({ dealId: id, openOnly: true });
+    await Promise.all(followups.map((f) => data.completeFollowup(f.id)));
     await data.deleteDeal(id);
     return json({ ok: true });
   }

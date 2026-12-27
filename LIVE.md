@@ -9,7 +9,7 @@ The demo runs on Pluggie (pluggie.app) and a Cloudflare Worker.
 | Lead form (public API) | `https://pluggie.app/api/v1/_project/31c6ab49-cd2a-461d-bc6c-5f52c85ce7b9/_forms/contact-sales` |
 | Booking form (public API) | `https://pluggie.app/api/v1/_project/31c6ab49-cd2a-461d-bc6c-5f52c85ce7b9/_forms/book-meeting` |
 
-Open the web app and pick a team member to sign in as. There are four, one per role:
+The landing page is `/` and the app is `/app`, where you pick a team member to sign in as. There are four, one per role:
 `maya@hearth.example` (admin), `jonas@hearth.example` (manager), `priya@hearth.example` (rep) and `sam@hearth.example` (viewer).
 The public pages are `/lead` and `/book`. They use Cloudflare's Turnstile test keys, so the CAPTCHA always passes.
 

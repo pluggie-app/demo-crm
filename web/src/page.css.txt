@@ -22,7 +22,7 @@ table{border-collapse:collapse;width:100%;background:var(--card);border:1px soli
 .bars{display:grid;gap:.9rem;max-width:44rem}.bar{display:grid;grid-template-columns:7rem 1fr 10rem;gap:.6rem;align-items:center}.fill{height:1.1rem;background:var(--ember);border-radius:3px;min-width:2px}
 .state{padding:2rem 0;color:var(--muted)}
 .toast{position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:.7rem 1.1rem;border-radius:8px;width:max-content;max-width:calc(100vw - 2rem);z-index:9}.toast.bad{background:#a00}
-@media(max-width:700px){header{flex-wrap:wrap;padding:.7rem 1rem 0}.who{margin-left:auto}.who .name{display:none}nav{order:3;flex:1 0 100%;margin:0 -1rem;padding:0 .6rem .5rem;overflow-x:auto;scrollbar-width:none}nav a{padding:.5rem .55rem}
+@media(max-width:700px){header{flex-wrap:wrap;padding:.7rem 1rem 0}.who{margin-left:auto}.who .name{display:none}nav{order:3;flex:1 0 100%;margin:0 -1rem;padding:0 .6rem .5rem;overflow-x:auto;scrollbar-width:none}nav a{padding:.5rem .4rem;font-size:.93rem}
 #view{padding:1rem}input,select,textarea{font-size:16px}button,select,input{min-height:2.75rem}button.link{min-height:2rem}.row>*{flex:1 1 100%}.row.end>*,.row>button{flex:1 1 auto}
 .board{grid-template-columns:repeat(5,78vw);scroll-snap-type:x mandatory;margin:1rem -1rem 0;padding:0 1rem .5rem;scroll-padding:1rem}.col{scroll-snap-align:start}
 .bar{grid-template-columns:1fr auto;gap:.2rem .6rem}.bar .track{grid-row:2;grid-column:1/-1}

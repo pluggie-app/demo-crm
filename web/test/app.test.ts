@@ -141,6 +141,37 @@ describe("app", () => {
     }
   });
 
+  it("closes a deal's open follow-ups before deleting it", async () => {
+    const { app, calls } = fake((tool, args) => {
+      if (tool !== "query_entries") return {};
+      if (args["collection"] !== "followups") return member("manager");
+      return {
+        entries: [
+          {
+            id: "f1",
+            data: {
+              deal_id: "d1",
+              title: "Chase",
+              due_at: "2026-12-21T00:00:00.000Z",
+              status: "open",
+              owner_email: "p@hearth.example",
+            },
+          },
+        ],
+      };
+    });
+    const res = await app.fetch(
+      new Request("https://x.test/api/deals/d1", {
+        method: "DELETE",
+        headers: { cookie: await cookie() },
+      }),
+      env,
+    );
+    expect(res.status).toBe(200);
+    expect(calls.map((c) => c.tool).slice(-2)).toEqual(["update_entry", "delete_crm_record"]);
+    expect(calls.at(-2)?.args).toMatchObject({ id: "f1", data: { status: "done" } });
+  });
+
   it("keeps the last admin", async () => {
     const { app, calls } = fake((tool) => (tool === "query_entries" ? member("admin") : {}));
     const res = await app.fetch(
