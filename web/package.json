@@ -9,8 +9,8 @@
   },
   "scripts": {
     "dev": "tsx --env-file=.env src/node.ts",
-    "dev:worker": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "dev:worker": "cf dev",
+    "deploy": "npm run build:page && cf deploy",
     "build:page": "node scripts/build-page.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"

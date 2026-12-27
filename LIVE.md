@@ -1,6 +1,6 @@
 # Hearth CRM, live showcase
 
-The demo runs on the dev Pluggie server and a Cloudflare Worker.
+The demo runs on Pluggie (pluggie.app) and a Cloudflare Worker.
 
 | Part | Where |
 |---|---|
@@ -20,9 +20,9 @@ The public pages are `/lead` and `/book`. They use Cloudflare's Turnstile test k
 3. A lead posted to the Worker's `POST /api/leads` returned `201`. Within about 10 seconds a contact, a company and a deal in stage `new` existed in the CRM, with the message as a note on the deal.
 4. `GET /api/slots?date=2026-12-28` listed the free 30-minute slots. `POST /api/book` for 11:00 UTC returned a confirmed booking, and the contact's open deal then showed a "meeting" note next to the lead's form note.
 5. `POST /hooks/followups` with the cron secret returned `{"due":2}`. Each owner has one "Follow-up due" message in the in-app inbox, even after repeated calls. A wrong secret returned `401`.
-6. Roles are enforced by the Worker: the viewer got `403 a viewer cannot write` on a write, and could read the pipeline.
+6. Roles are enforced by the Worker: the viewer got `403` on a write, and could read the pipeline.
 
-Email is not part of the proof: the dev server has no email provider, so reminders arrive in the app only (see [GAPS.md](GAPS.md)).
+Email is not part of the proof: the backend has no email provider, so reminders arrive in the app only (see [GAPS.md](GAPS.md)).
 
 ## Other surfaces (2026-12-23)
 
