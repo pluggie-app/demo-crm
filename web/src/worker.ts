@@ -5,7 +5,7 @@ interface Context {
   waitUntil(promise: Promise<unknown>): void;
 }
 
-/** Cloudflare Workers entry (`cloudflare.config.ts`): the app with public reads cached at the edge. */
+/** Cloudflare Workers entry (wrangler.toml `main`): the app with public reads cached at the edge. */
 export default {
   fetch(request: Request, env: Record<string, unknown>, ctx: Context): Promise<Response> {
     const app = createApp({

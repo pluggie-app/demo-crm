@@ -1,4 +1,4 @@
-# Hearth CRM: the content model, as config-as-code.
+# Hearth CRM: the content model, as config-as-code (spec 62).
 # `npm run apply` plans and applies this file, then does what config cannot hold yet
 # (features, plugins, forms, booking, notify, jobs); see GAPS.md.
 version: 1

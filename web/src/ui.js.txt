@@ -6,258 +6,167 @@ const h = (tag, props, ...kids) => {
     else if (k === "class") el.className = v;
     else if (v !== false && v != null) el.setAttribute(k, v === true ? "" : v);
   }
-  return add(el, kids);
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  return el;
 };
-const add = (el, kids) => { for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : String(kid)); return el; };
-const fill = (el, ...kids) => { el.replaceChildren(); return add(el, kids); };
-
 const api = async (method, path, body) => {
-  let res;
-  try {
-    res = await fetch("/api" + path, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
-  } catch { throw new Error("You seem to be offline. Check your connection and try again."); }
-  const out = await res.json().catch(() => null);
-  if (!res.ok || !out) throw Object.assign(new Error((out && out.error) || "Something went wrong. Please try again."), { status: res.status });
+  const res = await fetch("/api" + path, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(out.error || res.statusText), { code: out.code, status: res.status });
   return out;
 };
 const money = (n) => "$" + Number(n).toLocaleString("en-US");
-const london = (iso, options) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/London", ...options });
-const clock = (iso) => london(iso, { hour: "2-digit", minute: "2-digit" });
-const dayName = (iso) => london(iso, { weekday: "short", day: "numeric", month: "short" });
-const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
-const worth = (n) => (n ? money(n) : "No value yet");
-/** Notes written by the booking hook hold UTC timestamps. */
-const readable = (text) => text.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, (iso) => dayName(iso) + ", " + clock(iso) + " London time");
 const root = $("#app");
 const toast = (msg, bad) => {
-  document.querySelectorAll(".toast").forEach((t) => t.remove());
-  const t = h("div", { class: "toast" + (bad ? " bad" : ""), role: bad ? "alert" : "status" }, msg);
-  (document.querySelector("dialog[open]") || document.body).append(t);
-  setTimeout(() => t.remove(), 5000);
+  const t = h("div", { class: "toast" + (bad ? " bad" : ""), role: "status" }, msg);
+  document.body.append(t);
+  setTimeout(() => t.remove(), 3500);
 };
-const failed = (e) => {
-  if (e.status === 401 && me) { me = null; document.querySelectorAll("dialog").forEach((d) => d.close()); login(); toast("Your session ended. Please sign in again.", true); }
-  else toast(e.message, true);
-};
-/** Runs an action once at a time: its button is off until the answer is in. */
-const act = (fn) => async (e) => {
-  e.preventDefault();
-  const el = e.currentTarget, button = el.tagName === "FORM" ? $("button:not([type=button])", el) : el;
-  if (button.disabled) return;
-  button.disabled = true;
-  try { await fn(el, el.tagName === "FORM" ? Object.fromEntries(new FormData(el)) : null); } catch (err) { failed(err); } finally { button.disabled = false; }
-};
-/** Shows "Loading…", then the view, or what went wrong with a way to try again. */
-const load = async (box, render) => {
-  fill(box, h("p", { class: "state", role: "status" }, "Loading…"));
-  try { await render(); } catch (e) {
-    if (e.status === 401 && me) return failed(e);
-    fill(box, h("div", { class: "state", role: "alert" }, h("p", null, e.message), h("button", { onclick: () => load(box, render) }, "Try again")));
-  }
-};
-const CAN = { viewer: [], rep: ["write", "move"], manager: ["write", "move", "delete"], admin: ["write", "move", "delete", "team"] };
-const ROLE = { admin: "Does everything, and sets roles", manager: "Also deletes deals", rep: "Adds and moves deals", viewer: "Reads only" };
-const can = (a) => CAN[me.role].includes(a);
-let me = null;
-
-const brand = () => h("a", { class: "brand", href: "/" }, h("img", { src: "/icon.svg", alt: "" }), "Hearth");
-const page = (title, lede, ...body) => fill(root, h("main", { class: "narrow" }, brand(), h("h1", null, title), h("p", { class: "lede" }, lede), body));
+const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, true); } };
+const WRITE = { viewer: [], rep: ["write", "move"], manager: ["write", "move", "delete"], admin: ["write", "move", "delete", "team"] };
+let me = null, config = { turnstileSiteKey: "" };
 
 function captcha(box) {
-  let id = null;
-  const timer = setInterval(async () => {
-    if (!window.turnstile) return;
-    clearInterval(timer);
-    try { const { turnstileSiteKey } = await api("GET", "/config"); id = window.turnstile.render(box, { sitekey: turnstileSiteKey, theme: "light" }); } catch (e) { fill(box, h("p", { role: "alert" }, "The human check did not load. Please reload the page.")); }
-  }, 100);
-  return {
-    token() { const t = id && window.turnstile.getResponse(id); if (!t) throw new Error("Please wait for the human check to finish, then try again."); return t; },
-    reset() { if (id) window.turnstile.reset(id); },
-  };
+  const mount = () => window.turnstile.render(box, { sitekey: config.turnstileSiteKey, theme: "light" });
+  if (window.turnstile) mount(); else { const t = setInterval(() => { if (window.turnstile) { clearInterval(t); mount(); } }, 100); }
+  return () => (window.turnstile && window.turnstile.getResponse(box)) || "";
 }
 
-const field = (label, name, type, required) => h("label", null, label + (required ? "" : " (optional)"), h("input", { name, type, required: !!required, autocomplete: { company: "organization", phone: "tel" }[name] || name }));
+function publicShell(title, lede, body) {
+  root.replaceChildren(h("main", { class: "narrow" }, h("p", { class: "brand" }, "Hearth CRM"), h("h1", null, title), h("p", { class: "lede" }, lede), body, h("p", { class: "foot" }, h("a", { href: "/" }, "Team sign-in"))));
+}
 
 function leadView() {
-  const box = h("div"), check = captcha(box);
-  page("Talk to us", "Tell us a little about your team and what you need.", h("form", { onsubmit: act(async (f, v) => {
-    const answers = Object.fromEntries(Object.entries(v).filter(([k, x]) => x !== "" && !k.startsWith("cf-")));
-    try { await api("POST", "/leads", { answers, captchaToken: check.token() }); } catch (e) { check.reset(); throw e; }
-    f.replaceWith(h("div", { class: "ok", role: "status" }, "Thanks, we have your message. ", h("a", { href: "/book" }, "Book a call"), " if you would rather talk."));
-  }) }, field("Name", "name", "text", true), field("Email", "email", "email", true), field("Phone", "phone", "tel"), field("Company", "company", "text"),
-    h("label", null, "How can we help? (optional)", h("textarea", { name: "message", rows: "4" })), box, h("button", { class: "primary" }, "Send message")),
-  h("p", { class: "foot" }, "This is a demo: your message shows up in its ", h("a", { href: "/app" }, "pipeline"), "."));
+  const box = h("div");
+  const f = h("form", { onsubmit: guard(async (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(f));
+    const token = getToken();
+    if (!token) throw new Error("Please complete the CAPTCHA.");
+    const res = await fetch("/api/leads", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ answers: v, captchaToken: token }) });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(out.error || "Could not send your message.");
+    f.replaceWith(h("p", { class: "ok", role: "status" }, "Thanks. A teammate will be in touch within a day."));
+  }) },
+    field("Name", "name", "text", true), field("Email", "email", "email", true), field("Phone", "phone", "tel"), field("Company", "company", "text"),
+    h("label", null, "How can we help?", h("textarea", { name: "message", rows: "4" })), box, h("button", { class: "primary", type: "submit" }, "Send"));
+  publicShell("Talk to sales", "Tell us a little about your team. A deal opens in our pipeline the moment you send this.", f);
+  const getToken = captcha(box);
 }
 
-function nextWeekday() {
-  const d = new Date(today() + "T12:00:00Z");
-  do d.setUTCDate(d.getUTCDate() + 1); while (d.getUTCDay() % 6 === 0);
-  return d.toISOString().slice(0, 10);
+function field(label, name, type, required) {
+  return h("label", null, label, h("input", { name, type, required: !!required, autocomplete: name }));
 }
 
-function bookView() {
-  const day = h("input", { type: "date", required: true, min: today(), value: nextWeekday() });
-  const slots = h("div", { class: "slots", role: "group", "aria-label": "Times" });
-  const box = h("div"), check = captcha(box);
-  const send = h("button", { class: "primary" }, "Book this call");
+async function bookView() {
+  const day = h("input", { type: "date", id: "day", min: new Date().toISOString().slice(0, 10) });
+  const slots = h("div", { class: "slots", "aria-live": "polite" });
   let chosen = null;
-  const pick = () => load(slots, async () => {
-    chosen = null;
-    const asked = day.value;
-    if (!asked) return fill(slots, h("p", { class: "meta" }, "Pick a day to see its free times."));
-    const { slots: list } = await api("GET", "/slots?date=" + asked);
-    if (asked !== day.value) return;
-    fill(slots, list.length ? list.map((s) => h("button", { type: "button", class: "slot", "aria-pressed": "false", onclick: (ev) => {
-      chosen = s;
+  const box = h("div");
+  const send = h("button", { class: "primary", type: "submit", disabled: true }, "Book this time");
+  const form = h("form", { onsubmit: guard(async (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(form));
+    const token = getToken();
+    if (!token) throw new Error("Please complete the CAPTCHA.");
+    await api("POST", "/book", { name: v.name, email: v.email, start: chosen.start, end: chosen.end, captchaToken: token });
+    form.replaceWith(h("p", { class: "ok", role: "status" }, "You are booked for " + new Date(chosen.start).toLocaleString() + ". We will send a reminder before the call."));
+  }) }, field("Name", "name", "text", true), field("Email", "email", "email", true), box, send);
+  day.addEventListener("change", guard(async () => {
+    chosen = null; send.disabled = true;
+    const { slots: list } = await api("GET", "/slots?date=" + day.value);
+    slots.replaceChildren(...(list.length ? list.map((s) => h("button", { type: "button", class: "slot", onclick: (ev) => {
+      chosen = s; send.disabled = false;
       slots.querySelectorAll(".slot").forEach((b) => b.setAttribute("aria-pressed", String(b === ev.currentTarget)));
-    } }, clock(s.start))) : h("p", null, "Nothing is free that day. We take calls on weekdays, 09:00 to 17:00."));
-  });
-  day.addEventListener("change", pick);
-  page("Book a 30\u2011minute call", "Pick a day and a time. All times are London time.", h("form", { onsubmit: act(async (f, v) => {
-    if (!chosen) throw new Error("Pick a time first.");
-    const s = chosen;
-    try { await api("POST", "/book", { name: v.name, email: v.email, start: s.start, end: s.end, captchaToken: check.token() }); } catch (e) { check.reset(); if (e.status === 409) pick(); throw e; }
-    f.replaceWith(h("p", { class: "ok", role: "status" }, "You are booked for " + dayName(s.start) + " at " + clock(s.start) + ", London time."));
-  }) }, h("label", null, "Day", day), slots, field("Name", "name", "text", true), field("Email", "email", "email", true), box, send),
-  h("p", { class: "foot" }, "This is a demo: nobody will call, and no email is sent."));
-  pick();
-}
-
-function login() {
-  const list = h("div");
-  page("Who are you today?", "This demo has no passwords. Pick a teammate and see Hearth as they do.", list);
-  load(list, async () => {
-    const { members } = await api("GET", "/team/login");
-    fill(list, h("ul", { class: "people" }, members.map((m) => h("li", null, h("button", { onclick: act(async () => { me = (await api("POST", "/session", { email: m.email })).member; shell(); }) },
-      h("strong", null, m.name), h("span", { class: "chip cap" }, m.role), h("span", { class: "meta" }, ROLE[m.role]))))));
-  });
-}
-
-const VIEWS = { pipeline, contacts, reports, inbox, team };
-const LABEL = { pipeline: "Pipeline", contacts: "Contacts", reports: "Reports", inbox: "Inbox", team: "Team" };
-function shell() {
-  const tabs = Object.keys(VIEWS).filter((t) => t !== "team" || can("team"));
-  const tab = tabs.find((t) => "#" + t === location.hash) || "pipeline";
-  const body = h("main", { id: "view" });
-  document.title = LABEL[tab] + " · Hearth";
-  fill(root, h("header", null, brand(), h("nav", { "aria-label": "Main" }, tabs.map((t) => h("a", { href: "#" + t, "aria-current": t === tab ? "page" : null }, LABEL[t]))),
-    h("span", { class: "who" }, h("span", { class: "name" }, me.name), h("span", { class: "chip cap" }, me.role), h("button", { onclick: act(async () => { await api("DELETE", "/session"); me = null; login(); }) }, "Sign out"))), body);
-  load(body, () => VIEWS[tab](body));
-}
-addEventListener("hashchange", () => { if (me) shell(); });
-
-async function pipeline(body) {
-  const [{ stages, deals }, { contacts: people }] = await Promise.all([api("GET", "/pipeline"), api("GET", "/contacts")]);
-  const who = new Map(people.map((c) => [c.id, c.name]));
-  const board = h("div", { class: "board", tabindex: "0", role: "region", "aria-label": "Deals by stage" });
-  const move = async (d, stage) => {
-    const before = d.stage;
-    d.stage = stage; draw();
-    try { await api("POST", "/deals/" + d.id + "/stage", { stage }); toast(d.title + " moved to " + stage); } catch (e) { d.stage = before; draw(); failed(e); }
-  };
-  const draw = () => fill(board, stages.map((s) => {
-    const col = deals.filter((d) => d.stage === s);
-    return h("section", { class: "col" }, h("h2", null, h("span", { class: "cap" }, s), h("span", { class: "chip" }, col.length + " · " + money(col.reduce((a, d) => a + d.value, 0)))),
-      col.map((d) => h("article", { class: "card" }, h("button", { class: "link", onclick: act(() => detail(d)) }, d.title), h("p", { class: "meta" }, worth(d.value) + (who.has(d.contactId) ? " · " + who.get(d.contactId) : "")),
-        can("move") && h("select", { "aria-label": "Stage of " + d.title, onchange: (e) => move(d, e.target.value) }, stages.map((x) => h("option", { value: x, selected: x === d.stage }, x))))));
+    } }, new Date(s.start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))) : [h("p", null, "Nothing free that day. Weekdays 09:00 to 17:00 (London) only.")]));
   }));
-  draw();
-  fill(body, h("h1", null, "Pipeline"), can("write") && h("form", { class: "row", onsubmit: act(async (f, v) => { await api("POST", "/deals", { title: v.title, value: Number(v.value || 0), contactId: v.contactId || undefined }); toast("Deal added"); shell(); }) },
-    h("input", { name: "title", placeholder: "New deal", "aria-label": "Deal title", required: true }), h("input", { name: "value", type: "number", min: "0", placeholder: "Value in $", "aria-label": "Value in dollars" }),
-    h("select", { name: "contactId", "aria-label": "Contact" }, h("option", { value: "" }, "No contact"), people.map((c) => h("option", { value: c.id }, c.name))), h("button", { class: "primary" }, "Add deal")), board);
+  publicShell("Book a 30-minute call", "Pick a day, then a time. We use London time.", h("div", null, h("label", null, "Day", day), slots, form));
+  const getToken = captcha(box);
 }
 
-async function detail(deal) {
-  const dlg = h("dialog", { class: "drawer", "aria-label": deal.title });
-  const path = "/deals/" + deal.id;
-  const draw = async () => {
-    const { activity, followups, attachments } = await api("GET", path);
-    const none = (text) => h("p", { class: "meta" }, text);
-    const saved = async (text) => { await draw(); toast(text); };
-    fill(dlg, h("h2", null, deal.title), h("p", { class: "meta" }, h("span", { class: "cap" }, deal.stage), " · " + worth(deal.value)),
-      h("h3", null, "Follow-ups"), followups.length ? h("ul", { class: "list" }, followups.map((f) => h("li", null,
-        h("span", { class: "chip" + (f.status === "open" && f.dueAt < today() ? " late" : "") }, dayName(f.dueAt)), h("span", { class: "grow" }, f.title, h("p", { class: "meta" }, f.owner)),
-        f.status === "open" && can("write") ? h("button", { onclick: act(async () => { await api("POST", "/followups/" + f.id + "/done"); await saved("Follow-up done"); }) }, "Done") : h("span", { class: "chip cap" }, f.status)))) : none("No follow-ups yet."),
-      can("write") && h("form", { class: "row", onsubmit: act(async (f, v) => { await api("POST", path + "/followups", v); await saved("Follow-up added"); }) }, h("input", { name: "title", placeholder: "Follow up on…", "aria-label": "Follow-up", required: true }), h("input", { name: "dueAt", type: "date", "aria-label": "Due date", required: true }), h("button", null, "Add")),
-      h("h3", null, "Activity"), activity.length ? h("ul", { class: "list" }, activity.map((a) => h("li", null, h("span", { class: "chip cap" }, a.kind), h("span", { class: "grow" }, readable(a.text))))) : none("Nothing has happened yet."),
-      can("write") && h("form", { class: "row", onsubmit: act(async (f, v) => { await api("POST", path + "/notes", v); await saved("Note saved"); }) }, h("input", { name: "text", placeholder: "Add a note", "aria-label": "Note", required: true }), h("button", null, "Save")),
-      h("h3", null, "Files"), attachments.length ? h("ul", { class: "list" }, attachments.map((a) => h("li", null, h("button", { class: "link", onclick: act(() => openFile(a.mediaId)) }, a.name)))) : none("No files yet."),
-      can("write") && h("label", { class: "row meta" }, "Attach a file, up to 2 MB", h("input", { type: "file", onchange: (e) => attach(e.target, path, saved) })),
-      h("div", { class: "row end" }, h("button", { onclick: () => dlg.close() }, "Close"), can("delete") && remove()));
-  };
-  const remove = () => h("button", { class: "danger", onclick: (e) => {
-    const b = e.currentTarget;
-    if (!b.classList.contains("sure")) { b.classList.add("sure"); b.textContent = "Delete for good?"; return; }
-    act(async () => { await api("DELETE", path); dlg.close(); toast("Deal deleted"); shell(); })(e);
-  } }, "Delete deal");
-  await draw();
+async function login() {
+  const { members } = await api("GET", "/team/login");
+  root.replaceChildren(h("main", { class: "narrow" }, h("p", { class: "brand" }, "Hearth CRM"), h("h1", null, "Team sign-in"),
+    h("p", { class: "lede" }, "Demo only: pick a teammate to sign in as. Production uses Pluggie Auth."),
+    h("ul", { class: "people" }, members.map((m) => h("li", null, h("button", { onclick: guard(async () => { await api("POST", "/session", { email: m.email }); start(); }) }, m.name, h("span", { class: "chip" }, m.role))))),
+    h("p", { class: "foot" }, h("a", { href: "/lead" }, "Contact form"), " · ", h("a", { href: "/book" }, "Book a call"))));
+}
+
+const TABS = ["Pipeline", "Contacts", "Reports", "Inbox", "Team"];
+async function shell(tab) {
+  const can = (a) => WRITE[me.role].includes(a);
+  const body = h("div", { id: "view" });
+  root.replaceChildren(h("header", null, h("strong", { class: "brand" }, "Hearth CRM"),
+    h("nav", null, TABS.filter((t) => t !== "Team" || can("team")).map((t) => h("button", { class: t === tab ? "on" : "", onclick: () => shell(t) }, t))),
+    h("span", { class: "who" }, me.name, h("span", { class: "chip" }, me.role), h("button", { onclick: guard(async () => { await api("DELETE", "/session"); me = null; login(); }) }, "Sign out"))), body);
+  await guard(async () => { await { Pipeline: pipeline, Contacts: contacts, Reports: reports, Inbox: inbox, Team: team }[tab](body, can); })();
+}
+
+async function pipeline(body, can) {
+  const [{ stages, deals }, { contacts }] = await Promise.all([api("GET", "/pipeline"), api("GET", "/contacts")]);
+  const who = new Map(contacts.map((c) => [c.id, c.name]));
+  const add = can("write") ? h("form", { class: "row", onsubmit: guard(async (e) => { e.preventDefault(); const v = Object.fromEntries(new FormData(e.currentTarget)); await api("POST", "/deals", { title: v.title, value: Number(v.value || 0), contactId: v.contactId || undefined }); shell("Pipeline"); }) },
+    h("input", { name: "title", placeholder: "New deal title", required: true }), h("input", { name: "value", type: "number", min: "0", placeholder: "Value" }),
+    h("select", { name: "contactId" }, h("option", { value: "" }, "No contact"), contacts.map((c) => h("option", { value: c.id }, c.name))), h("button", { class: "primary" }, "Add deal")) : null;
+  body.replaceChildren(add, h("div", { class: "board" }, stages.map((s) => {
+    const col = deals.filter((d) => d.stage === s);
+    return h("section", { class: "col" }, h("h2", null, s, h("span", { class: "chip" }, col.length + " · " + money(col.reduce((a, d) => a + d.value, 0)))),
+      col.map((d) => h("article", { class: "card" }, h("button", { class: "link", onclick: () => detail(d, can) }, d.title), h("div", { class: "meta" }, money(d.value), d.contactId ? " · " + (who.get(d.contactId) || "") : ""),
+        can("move") ? h("select", { "aria-label": "Move " + d.title, onchange: guard(async (e) => { await api("POST", "/deals/" + d.id + "/stage", { stage: e.target.value }); shell("Pipeline"); }) }, stages.map((x) => h("option", { value: x, selected: x === d.stage }, x))) : null)));
+  })));
+}
+
+async function detail(deal, can) {
+  const { activity, followups, attachments } = await api("GET", "/deals/" + deal.id);
+  const dlg = h("dialog", { class: "drawer" });
+  const reload = () => { dlg.close(); detail(deal, can); };
+  dlg.append(h("h2", null, deal.title), h("p", { class: "meta" }, deal.stage + " · " + money(deal.value)),
+    h("h3", null, "Follow-ups"), h("ul", null, followups.map((f) => h("li", null, f.dueAt + " · " + f.title + " (" + f.owner + ") ", f.status === "open" && can("write") ? h("button", { onclick: guard(async () => { await api("POST", "/followups/" + f.id + "/done"); reload(); }) }, "Done") : h("span", { class: "chip" }, f.status)))),
+    can("write") ? h("form", { class: "row", onsubmit: guard(async (e) => { e.preventDefault(); const v = Object.fromEntries(new FormData(e.currentTarget)); await api("POST", "/deals/" + deal.id + "/followups", v); reload(); }) }, h("input", { name: "title", placeholder: "Follow up on…", required: true }), h("input", { name: "dueAt", type: "date", required: true }), h("button", null, "Add")) : null,
+    h("h3", null, "Activity"), h("ul", null, activity.map((a) => h("li", null, h("span", { class: "chip" }, a.kind), " " + a.text))),
+    can("write") ? h("form", { class: "row", onsubmit: guard(async (e) => { e.preventDefault(); const v = Object.fromEntries(new FormData(e.currentTarget)); await api("POST", "/deals/" + deal.id + "/notes", { text: v.text }); reload(); }) }, h("input", { name: "text", placeholder: "Add a note", required: true }), h("button", null, "Save")) : null,
+    h("h3", null, "Attachments"), h("ul", null, attachments.map((a) => h("li", null, h("button", { class: "link", onclick: guard(async () => { const { url } = await api("GET", "/files/" + a.mediaId); window.open(url, "_blank", "noopener"); }) }, a.name)))),
+    can("write") ? h("input", { type: "file", "aria-label": "Attach a file", onchange: guard(async (e) => { const file = e.target.files[0]; if (!file) return; if (file.size > 2000000) throw new Error("Files up to 2 MB."); const bytes = new Uint8Array(await file.arrayBuffer()); let bin = ""; bytes.forEach((b) => { bin += String.fromCharCode(b); }); await api("POST", "/deals/" + deal.id + "/attachments", { filename: file.name, contentType: file.type || "application/octet-stream", dataBase64: btoa(bin) }); reload(); }) }) : null,
+    h("div", { class: "row" }, can("delete") ? h("button", { class: "danger", onclick: guard(async () => { await api("DELETE", "/deals/" + deal.id); dlg.close(); shell("Pipeline"); }) }, "Delete deal") : null, h("button", { onclick: () => dlg.close() }, "Close")));
   dlg.addEventListener("close", () => dlg.remove());
-  dlg.addEventListener("click", (e) => { if (e.target === dlg && e.offsetX < 0) dlg.close(); });
   document.body.append(dlg);
   dlg.showModal();
 }
 
-async function openFile(id) {
-  // The tab opens on the click itself; browsers block one opened after a wait.
-  const tab = window.open("", "_blank");
-  try { const { url } = await api("GET", "/files/" + id); if (tab) { tab.opener = null; tab.location = url; } else location.assign(url); } catch (e) { if (tab) tab.close(); throw e; }
-}
-
-async function attach(input, path, saved) {
-  const file = input.files[0];
-  if (!file) return;
-  input.disabled = true;
-  try {
-    if (file.size > 2000000) throw new Error("That file is over 2 MB. Please pick a smaller one.");
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    let bin = "";
-    bytes.forEach((b) => { bin += String.fromCharCode(b); });
-    await api("POST", path + "/attachments", { filename: file.name, contentType: file.type || "application/octet-stream", dataBase64: btoa(bin) });
-    await saved("File attached");
-  } catch (e) { input.value = ""; failed(e); } finally { input.disabled = false; }
-}
-
-const table = (head, rows) => h("table", null, h("thead", null, h("tr", null, head.map((t) => h("th", { scope: "col" }, t)))), h("tbody", null, rows.map((r) => h("tr", null, r.map((c) => h("td", null, c))))));
-
-async function contacts(body) {
+async function contacts(body, can) {
   const [{ contacts: cs }, { companies }] = await Promise.all([api("GET", "/contacts"), api("GET", "/companies")]);
   const co = new Map(companies.map((c) => [c.id, c.name]));
-  fill(body, h("h1", null, "Contacts"),
-    can("write") && h("form", { class: "row", onsubmit: act(async (f, v) => { await api("POST", "/contacts", { name: v.name, email: v.email, companyId: v.companyId || undefined }); toast("Contact added"); shell(); }) },
-      h("input", { name: "name", placeholder: "Name", "aria-label": "Name", required: true }), h("input", { name: "email", type: "email", placeholder: "Email", "aria-label": "Email", required: true }),
-      h("select", { name: "companyId", "aria-label": "Company" }, h("option", { value: "" }, "No company"), companies.map((c) => h("option", { value: c.id }, c.name))), h("button", { class: "primary" }, "Add contact")),
-    cs.length ? table(["Name", "Email", "Company", "Status"], cs.map((c) => [c.name, c.email, co.get(c.companyId), h("span", { class: "chip cap" }, c.lifecycle)])) : h("p", { class: "state" }, "No contacts yet."));
+  body.replaceChildren(
+    can("write") ? h("form", { class: "row", onsubmit: guard(async (e) => { e.preventDefault(); const v = Object.fromEntries(new FormData(e.currentTarget)); await api("POST", "/contacts", { name: v.name, email: v.email, companyId: v.companyId || undefined }); shell("Contacts"); }) },
+      h("input", { name: "name", placeholder: "Name", required: true }), h("input", { name: "email", type: "email", placeholder: "Email", required: true }),
+      h("select", { name: "companyId" }, h("option", { value: "" }, "No company"), companies.map((c) => h("option", { value: c.id }, c.name))), h("button", { class: "primary" }, "Add contact")) : null,
+    h("table", null, h("thead", null, h("tr", null, ["Name", "Email", "Company", "Status"].map((t) => h("th", null, t)))),
+      h("tbody", null, cs.map((c) => h("tr", null, h("td", null, c.name), h("td", null, c.email || ""), h("td", null, co.get(c.companyId) || ""), h("td", null, h("span", { class: "chip" }, c.lifecycle)))))));
 }
 
 async function reports(body) {
-  const [{ pipeline: p, followups }, { members }] = await Promise.all([api("GET", "/reports"), api("GET", "/team/login")]);
-  const name = new Map(members.map((m) => [m.email, m.name]));
+  const { pipeline: p, followups } = await api("GET", "/reports");
   const max = Math.max(1, ...p.map((r) => r.value));
-  fill(body, h("h1", null, "Reports"), h("h2", null, "Value by stage"), h("div", { class: "bars" }, p.map((r) => h("div", { class: "bar" }, h("span", { class: "cap" }, r.stage), h("div", { class: "track" }, h("div", { class: "fill", style: "width:" + Math.round((r.value / max) * 100) + "%" })), h("span", null, money(r.value) + " · " + r.deals + (r.deals === 1 ? " deal" : " deals"))))),
-    h("h2", null, "Open follow-ups"), followups.length ? table(["Owner", "Open"], followups.map((f) => [name.get(f.owner) || f.owner, f.open + " open"])) : h("p", null, "Everyone is up to date."));
+  body.replaceChildren(h("h2", null, "Pipeline value by stage"), h("div", { class: "bars" }, p.map((r) => h("div", { class: "bar" }, h("span", null, r.stage), h("div", { class: "fill", style: "width:" + Math.round((r.value / max) * 100) + "%" }), h("span", null, money(r.value) + " · " + r.deals + " deals")))),
+    h("h2", null, "Open follow-ups per owner"), h("ul", null, followups.map((f) => h("li", null, f.owner + ": " + f.open))));
 }
 
 async function inbox(body) {
   const { items, unread } = await api("GET", "/inbox");
-  fill(body, h("h1", null, "Inbox"), items.length ? [h("p", { class: "meta" }, unread + " unread"), h("ul", { class: "list" }, items.map((i) => h("li", null, h("span", { class: "grow" }, h("strong", null, i.title), h("p", null, i.body)), h("span", { class: "meta" }, i.createdAt ? dayName(i.createdAt) : ""))))] : h("p", { class: "state" }, "Nothing yet. Follow-ups land here on the day they are due."));
+  body.replaceChildren(h("h2", null, "Inbox", h("span", { class: "chip" }, unread + " unread")), items.length ? h("ul", null, items.map((i) => h("li", null, h("strong", null, i.title || ""), " " + (i.body || "")))) : h("p", null, "Nothing yet. Follow-up and meeting reminders land here."));
 }
 
 async function team(body) {
   const { team: t } = await api("GET", "/team");
-  fill(body, h("h1", null, "Team"), table(["Name", "Email", "Role"], t.map((r) => [r.member.name, r.member.email, h("select", { class: "cap", "aria-label": "Role of " + r.member.name, onchange: async (e) => {
-    const select = e.target, before = r.member.role;
-    try { await api("PUT", "/team/" + r.id, { role: select.value }); r.member.role = select.value; toast(r.member.name + " is now " + select.value); if (r.member.email === me.email) { me.role = select.value; shell(); } } catch (err) { select.value = before; failed(err); }
-  } }, Object.keys(ROLE).map((x) => h("option", { value: x, selected: x === r.member.role }, x)))])));
+  body.replaceChildren(h("h2", null, "Roles"), h("table", null, h("tbody", null, t.map((r) => h("tr", null, h("td", null, r.member.name), h("td", null, r.member.email),
+    h("td", null, h("select", { "aria-label": "Role of " + r.member.name, onchange: guard(async (e) => { await api("PUT", "/team/" + r.id, { role: e.target.value }); toast("Role updated"); }) }, ["admin", "manager", "rep", "viewer"].map((x) => h("option", { value: x, selected: x === r.member.role }, x)))))))));
 }
 
-function start() {
-  if (location.pathname === "/lead") { document.title = "Talk to us · Hearth"; return leadView(); }
-  if (location.pathname === "/book") { document.title = "Book a call · Hearth"; return bookView(); }
-  const box = h("main", { class: "narrow" });
-  fill(root, box);
-  load(box, async () => {
-    try { me = (await api("GET", "/me")).member; } catch (e) { if (e.status !== 401) throw e; return login(); }
-    shell();
-  });
+async function start() {
+  config = await api("GET", "/config");
+  const path = location.pathname;
+  if (path === "/lead") return leadView();
+  if (path === "/book") return bookView();
+  try { me = (await api("GET", "/me")).member; shell("Pipeline"); } catch { login(); }
 }
 start();

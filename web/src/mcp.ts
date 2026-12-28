@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { UpstreamError } from "./faults";
 import { PluggieError } from "./pluggie";
 
 export interface McpConfig {
@@ -17,22 +16,6 @@ const reply = z.object({
     .optional(),
   error: z.object({ message: z.string() }).optional(),
 });
-
-/** Parses an answer from Pluggie; one that does not fit is an upstream fault, not the visitor's. */
-function read<S extends z.ZodType>(schema: S, name: string, value: unknown): z.infer<S> {
-  const r = schema.safeParse(value);
-  if (!r.success)
-    throw new UpstreamError(`${name}: unexpected answer`, { cause: r.error });
-  return r.data;
-}
-
-async function readJson(res: Response, name: string): Promise<unknown> {
-  try {
-    return await res.json();
-  } catch (cause) {
-    throw new UpstreamError(`${name}: ${res.status} without JSON`, { cause });
-  }
-}
 
 /** One Pluggie MCP tool call; the answer is zod-parsed, a refusal throws the platform's PluggieError. */
 export async function tool<S extends z.ZodType>(
@@ -57,17 +40,17 @@ export async function tool<S extends z.ZodType>(
       }),
     }),
   );
-  const body = read(reply, name, await readJson(res, name));
+  const body = reply.parse(await res.json());
   const text = body.result?.content[0]?.text;
   if (body.error || body.result?.isError || text === undefined) {
     const message = body.error?.message ?? text ?? "empty MCP answer";
     const code = /\[(E_[A-Z_]+)\]/.exec(message)?.[1] ?? "E_MCP";
     throw new PluggieError(
-      res.status >= 400 ? res.status : 502,
+      res.status >= 400 ? res.status : 400,
       code,
       `${name}: ${message}`,
       res.headers.get("x-request-id"),
     );
   }
-  return read(schema, name, JSON.parse(text));
+  return schema.parse(JSON.parse(text));
 }

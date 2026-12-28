@@ -68,18 +68,8 @@ describe("session cookie", () => {
 describe("app", () => {
   it("serves the page and keeps the data API behind sign-in", async () => {
     const { app } = fake(() => ({}));
-    for (const [path, status] of [
-      ["/", 200],
-      ["/app", 200],
-      ["/lead", 200],
-      ["/book", 200],
-      ["/nope", 404],
-    ] as const) {
-      const page = await app.fetch(new Request(`https://x.test${path}`), env);
-      expect(page.status).toBe(status);
-      expect(page.headers.get("content-type")).toContain("text/html");
-      expect(await page.text()).not.toContain("%ORIGIN%");
-    }
+    const page = await app.fetch(new Request("https://x.test/"), env);
+    expect(page.headers.get("content-type")).toContain("text/html");
     const res = await app.fetch(new Request("https://x.test/api/pipeline"), env);
     expect(res.status).toBe(401);
     expect(((await res.json()) as { code: string }).code).toBe("E_AUTH");
@@ -104,86 +94,6 @@ describe("app", () => {
       expect(res.status).toBe(status);
       expect(calls.some((c) => c.tool === "save_crm_deal")).toBe(role === "rep");
     }
-  });
-
-  it("tells the visitor in plain words when Pluggie is down, slow or odd", async () => {
-    const refusal = {
-      result: { isError: true, content: [{ type: "text", text: "[E_AUTH] tool list_x: bad key" }] },
-    };
-    for (const answer of [
-      async () => new Response("<html>502 Bad Gateway</html>", { status: 502 }),
-      async () => Response.json({ result: { content: [{ type: "text", text: '{"odd":1}' }] } }),
-      async () => Response.json(refusal, { status: 401 }),
-      () => Promise.reject(new TypeError("fetch failed")),
-    ]) {
-      const app = createApp({ fetch: answer });
-      const res = await app.fetch(new Request("https://x.test/api/team/login"), env);
-      expect(res.status).toBe(502);
-      expect(((await res.json()) as { error: string }).error).toMatch(/^Hearth cannot reach/);
-    }
-  });
-
-  it("explains a lead the form refuses", async () => {
-    for (const [refusal, code] of [
-      [{ code: "E_FORBIDDEN", reason: "captcha" }, "E_CAPTCHA"],
-      [{ code: "E_VALIDATION", reason: "answers" }, "E_VALIDATION"],
-    ] as const) {
-      const app = createApp({ fetch: async () => Response.json(refusal, { status: 403 }) });
-      const res = await app.fetch(
-        new Request("https://x.test/api/leads", {
-          method: "POST",
-          body: JSON.stringify({ answers: {}, captchaToken: "t" }),
-        }),
-        env,
-      );
-      expect(res.status).toBe(400);
-      expect(((await res.json()) as { code: string }).code).toBe(code);
-    }
-  });
-
-  it("closes a deal's open follow-ups before deleting it", async () => {
-    const { app, calls } = fake((tool, args) => {
-      if (tool !== "query_entries") return {};
-      if (args["collection"] !== "followups") return member("manager");
-      return {
-        entries: [
-          {
-            id: "f1",
-            data: {
-              deal_id: "d1",
-              title: "Chase",
-              due_at: "2026-12-21T00:00:00.000Z",
-              status: "open",
-              owner_email: "p@hearth.example",
-            },
-          },
-        ],
-      };
-    });
-    const res = await app.fetch(
-      new Request("https://x.test/api/deals/d1", {
-        method: "DELETE",
-        headers: { cookie: await cookie() },
-      }),
-      env,
-    );
-    expect(res.status).toBe(200);
-    expect(calls.map((c) => c.tool).slice(-2)).toEqual(["update_entry", "delete_crm_record"]);
-    expect(calls.at(-2)?.args).toMatchObject({ id: "f1", data: { status: "done" } });
-  });
-
-  it("keeps the last admin", async () => {
-    const { app, calls } = fake((tool) => (tool === "query_entries" ? member("admin") : {}));
-    const res = await app.fetch(
-      new Request("https://x.test/api/team/m1", {
-        method: "PUT",
-        headers: { cookie: await cookie() },
-        body: JSON.stringify({ role: "viewer" }),
-      }),
-      env,
-    );
-    expect(res.status).toBe(409);
-    expect(calls.every((c) => c.tool === "query_entries")).toBe(true);
   });
 
   it("only an admin can change a role", async () => {

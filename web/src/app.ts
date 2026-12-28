@@ -1,8 +1,7 @@
 import { z } from "zod";
 import { crm, STAGES, type Crm } from "./crm";
-import { ConflictError, fault, InputError, reliable, UpstreamError } from "./faults";
-import { APP, LANDING, NOT_FOUND } from "./page";
-import { assertCan, ROLES, type Action } from "./permissions";
+import { PAGE } from "./page";
+import { assertCan, ForbiddenError, type Action } from "./permissions";
 import {
   configFromEnv,
   createInbox,
@@ -50,7 +49,7 @@ const body = {
   }),
   followup: z.object({
     title: z.string().min(1),
-    dueAt: z.iso.date(),
+    dueAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     owner: z.email().optional(),
   }),
   attach: z.object({
@@ -58,8 +57,7 @@ const body = {
     contentType: z.string().min(1),
     dataBase64: z.string().min(1),
   }),
-  day: z.object({ date: z.iso.date() }),
-  role: z.object({ role: z.enum(ROLES) }),
+  role: z.object({ role: z.string() }),
   lead: z.object({ answers: z.record(z.string(), z.unknown()), captchaToken: z.string().min(1) }),
   book: z.object({
     name: z.string().min(1),
@@ -76,41 +74,10 @@ function secret(env: Record<string, unknown>, name: string): string {
   return v;
 }
 
-function parse<S extends z.ZodType>(schema: S, value: unknown): z.infer<S> {
-  const r = schema.safeParse(value);
-  if (!r.success) throw new InputError([...new Set(r.error.issues.map((i) => String(i.path.at(-1))))]);
-  return r.data;
-}
-
-const html = (page: string, origin: string, status = 200): Response =>
-  new Response(page.replaceAll("%ORIGIN%", origin), {
-    status,
-    headers: { "content-type": "text/html; charset=utf-8" },
-  });
-
-const APP_PAGES = new Set(["/app", "/lead", "/book"]);
-
-const londonTime = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Europe/London",
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-
 const dayRange = (date: string): { from: string; to: string } => ({
   from: `${date}T00:00:00Z`,
   to: `${date}T23:59:59Z`,
 });
-
-/** Why the public form endpoint refused an answer. */
-async function formRefusal(res: Response): Promise<Error> {
-  const refusal = z
-    .object({ code: z.string(), reason: z.string().optional() })
-    .safeParse(await res.json().catch(() => null));
-  if (refusal.data?.reason === "captcha") return new CaptchaError();
-  return refusal.success
-    ? new PluggieError(res.status, refusal.data.code, "form refused", res.headers.get("x-request-id"))
-    : new UpstreamError(`form answered ${res.status}`);
-}
 
 async function route(
   request: Request,
@@ -120,17 +87,16 @@ async function route(
   const url = new URL(request.url);
   const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
   const method = request.method;
-
-  if (method === "GET" && url.pathname === "/") return html(LANDING, url.origin);
-  if (method === "GET" && APP_PAGES.has(url.pathname)) return html(APP, url.origin);
-  if (parts[0] !== "api" && parts[0] !== "hooks") return html(NOT_FOUND, url.origin, 404);
-
-  const doFetch = reliable(options.fetch ?? ((r: Request) => fetch(r)));
+  const doFetch = options.fetch ?? ((r: Request) => fetch(r));
   const config = configFromEnv(env);
   const cfg = { baseUrl: config.baseUrl, token: config.token, fetch: doFetch };
   const data: Crm = crm(cfg);
   const readBody = async <S extends z.ZodType>(schema: S): Promise<z.infer<S>> =>
-    parse(schema, await request.json().catch(() => null));
+    schema.parse(await request.json());
+
+  if (method === "GET" && (parts.length === 0 || parts[0] === "lead" || parts[0] === "book")) {
+    return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } });
+  }
 
   if (method === "POST" && parts[0] === "hooks" && parts[1] === "followups") {
     if (request.headers.get("x-cron-secret") !== secret(env, "CRON_SECRET")) {
@@ -140,7 +106,7 @@ async function route(
   }
 
   if (parts[0] !== "api")
-    return json({ error: "There is nothing at this address.", code: "E_NOT_FOUND" }, 404);
+    return json({ error: `no route for ${method} ${url.pathname}`, code: "E_NOT_FOUND" }, 404);
   const api = parts.slice(1);
   const route = `${method} /${api.join("/")}`;
 
@@ -158,12 +124,17 @@ async function route(
         body: JSON.stringify(input),
       }),
     );
-    if (!res.ok) throw await formRefusal(res);
-    return json({ ok: true }, 201);
+    return new Response(await res.text(), {
+      status: res.status,
+      headers: { "content-type": "application/json" },
+    });
   }
 
   if (route === "GET /slots") {
-    const { date } = parse(body.day, { date: url.searchParams.get("date") });
+    const date = z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .parse(url.searchParams.get("date"));
     const { from, to } = dayRange(date);
     return json({ slots: await data.slots(RESOURCE, from, to) });
   }
@@ -185,7 +156,7 @@ async function route(
           Date.parse(s.end) === Date.parse(input.end),
       )
     ) {
-      throw new ConflictError("That time was just taken. Please pick another one.");
+      return json({ error: "that time is no longer free", code: "E_CONFLICT" }, 409);
     }
     const pluggie = createPluggie({ ...config, fetch: doFetch });
     const booking = await unwrap(
@@ -212,7 +183,7 @@ async function route(
     await data.note(
       deal ? { dealId: deal.id } : { contactId },
       "meeting",
-      `Booked a sales call for ${londonTime.format(new Date(input.start))}, London time.`,
+      `Booked a sales call for ${input.start}.`,
     );
     return json({ booking }, 201);
   }
@@ -220,7 +191,7 @@ async function route(
   if (route === "POST /session") {
     const { email } = await readBody(body.session);
     const member = await data.member(email);
-    if (!member) return json({ error: "That teammate is no longer here.", code: "E_NOT_FOUND" }, 404);
+    if (!member) return json({ error: "no such team member", code: "E_NOT_FOUND" }, 404);
     const value = await issue(secret(env, "SESSION_SECRET"), member.email);
     return json({ member }, 200, {
       "set-cookie": `${COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=28800`,
@@ -237,7 +208,7 @@ async function route(
   // Everything below needs a signed-in team member.
   const email = await verify(secret(env, "SESSION_SECRET"), cookieOf(request, COOKIE));
   const me: Member | null = email ? await data.member(email) : null;
-  if (!me) return json({ error: "Please sign in first.", code: "E_AUTH" }, 401);
+  if (!me) return json({ error: "sign in first", code: "E_AUTH" }, 401);
   const need = (action: Action): void => assertCan(me.role, action);
   const id = api[1] ?? "";
 
@@ -317,23 +288,16 @@ async function route(
   }
   if (method === "DELETE" && api[0] === "deals" && api.length === 2) {
     need("delete");
-    // Pluggie keeps a deleted deal's follow-ups, so an open one would stay in the reports and the digest.
-    const followups = await data.followups({ dealId: id, openOnly: true });
-    await Promise.all(followups.map((f) => data.completeFollowup(f.id)));
     await data.deleteDeal(id);
     return json({ ok: true });
   }
   if (method === "PUT" && api[0] === "team" && api.length === 2) {
     need("manage_team");
-    const { role } = await readBody(body.role);
-    const team = await data.team();
-    if (role !== "admin" && !team.some((t) => t.id !== id && t.member.role === "admin"))
-      throw new ConflictError("Hearth needs at least one admin. Make someone else admin first.");
-    await data.setRole(id, role);
+    await data.setRole(id, (await readBody(body.role)).role);
     return json({ ok: true });
   }
 
-  return json({ error: "There is nothing at this address.", code: "E_NOT_FOUND" }, 404);
+  return json({ error: `no route for ${method} ${url.pathname}`, code: "E_NOT_FOUND" }, 404);
 }
 
 /** Sends one in-app reminder per open follow-up that is due; idempotent per day, so reruns are safe. */
@@ -348,16 +312,29 @@ export async function followupDigest(data: Crm, now: Date): Promise<{ due: numbe
   return { due: due.length };
 }
 
-/** The app. Errors become `{ error, code }` answers whose `error` a visitor can read. */
+/** The app. Errors become `{ error, code }` answers, the same shape Pluggie uses. */
 export function createApp(options: AppOptions = {}) {
   return {
     async fetch(request: Request, env: Record<string, unknown>): Promise<Response> {
       try {
         return await route(request, env, options);
       } catch (e) {
-        const { status, code, error } = fault(e);
-        if (status >= 500) console.error(e);
-        return json({ error, code }, status);
+        if (e instanceof PluggieError)
+          return json({ error: e.message, code: e.code, requestId: e.requestId }, e.status);
+        if (e instanceof ForbiddenError)
+          return json({ error: e.message, code: "E_FORBIDDEN" }, 403);
+        if (e instanceof CaptchaError) return json({ error: e.message, code: "E_CAPTCHA" }, 400);
+        if (e instanceof z.ZodError)
+          return json(
+            {
+              error: e.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "),
+              code: "E_VALIDATION",
+            },
+            400,
+          );
+        if (e instanceof PluggieConfigError)
+          return json({ error: e.message, code: "E_UNCONFIGURED" }, 503);
+        throw e;
       }
     },
   };

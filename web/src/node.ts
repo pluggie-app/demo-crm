@@ -1,31 +1,12 @@
-import { readFile, readdir } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { buffer } from "node:stream/consumers";
 import app from "./app";
-
-/** The files in `public/`, which Cloudflare serves itself on the Worker. */
-const TYPES: Readonly<Record<string, string>> = {
-  svg: "image/svg+xml",
-  jpg: "image/jpeg",
-  woff2: "font/woff2",
-  txt: "text/plain",
-};
-const assets = new Set(
-  (await readdir("public", { recursive: true })).map((f) => `/${f.replaceAll("\\", "/")}`),
-);
 
 /** Node and Bun entry: `npm run dev`. Bridges node:http to the app's fetch handler. */
 const port = Number(process.env.PORT ?? "8787");
 
 async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
   try {
-    const path = (req.url ?? "/").split("?")[0] ?? "/";
-    const type = TYPES[path.split(".").at(-1) ?? ""];
-    if (type !== undefined && assets.has(path)) {
-      res.writeHead(200, { "content-type": type });
-      res.end(await readFile(`public${path}`));
-      return;
-    }
     const headers = new Headers();
     for (const [name, value] of Object.entries(req.headers)) {
       for (const v of [value ?? []].flat()) headers.append(name, v);

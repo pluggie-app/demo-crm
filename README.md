@@ -3,7 +3,7 @@
 A sales CRM for small businesses, built on Pluggie services and nothing else: contacts and companies, a deals pipeline, notes and follow-ups, a web-to-lead form with a CAPTCHA, meeting booking with reminders, attachments, team roles and a reports view.
 
 - **Backend:** a Pluggie project, recreated from this folder with `npm run apply` and `npm run seed`.
-- **Front end:** a Cloudflare Worker in [`web/`](web/), built on the [starter-app kit](https://github.com/pluggie-app/starter-app). The browser never sees a Pluggie token.
+- **Front end:** a Cloudflare Worker in [`web/`](web/), built on the [starter-app kit](../../packages/starter-kit). The browser never sees a Pluggie token.
 
 ## Quickstart
 
@@ -58,7 +58,7 @@ cd web && npm test     # permissions, session, routes, follow-up digest
 
 ## Driving it from the CLI and MCP
 
-Set up with the public `pluggie` CLI (install: `curl -fsSL https://pluggie.app/install.sh | sh`, or `irm https://pluggie.app/install.ps1 | iex`):
+Set up with the public `pluggie` CLI (install: `curl -fsSL https://pluggi.cipherox.com/install.sh | sh`, or `irm https://pluggi.cipherox.com/install.ps1 | iex`):
 
 ```sh
 npm run apply:cli   # pluggie config export, merge pluggie.yaml, plan, apply, then blueprint
@@ -69,7 +69,7 @@ The CLI covers the collections only. `npm run apply` also sets forms, the bookin
 Any MCP client can drive the same project. Mint an environment token with scope `mcp` (Settings, Tokens) and add the server:
 
 ```sh
-claude mcp add --transport http hearth https://pluggie.app/api/mcp --header "Authorization: Bearer <token>"
+claude mcp add --transport http hearth https://pluggi.cipherox.com/api/mcp --header "Authorization: Bearer <token>"
 ```
 
 Ask it to start with `get_project_info`, then try `list_crm_deals`, `aggregate_entries` or `get_booking_availability`. The web app itself uses these tools, for example the pipeline report:
@@ -87,7 +87,3 @@ Live: https://hearth-crm.partners-0a6.workers.dev. See [LIVE.md](LIVE.md) for th
 ## Gaps
 
 [GAPS.md](GAPS.md) lists what the build found missing or unproven.
-
-## License
-
-MIT

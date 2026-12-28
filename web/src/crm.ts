@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { tool, type McpConfig } from "./mcp";
-import { ROLES, type Role } from "./permissions";
+import { ROLES } from "./permissions";
 import { parseMember, type Member } from "./session";
 
 export const STAGES = ["new", "qualified", "proposal", "won", "lost"] as const;
@@ -96,10 +96,10 @@ export function crm(cfg: McpConfig) {
       );
       return r.entries.map((e) => ({ id: e.id, member: parseMember(e.data) }));
     },
-    async setRole(id: string, role: Role): Promise<void> {
+    async setRole(id: string, role: string): Promise<void> {
       await call(
         "update_entry",
-        { collection: "team_members", id, data: { role } },
+        { collection: "team_members", id, data: { role: z.enum(ROLES).parse(role) } },
         z.unknown(),
       );
     },
